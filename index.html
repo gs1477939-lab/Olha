@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Yelo - Cortar e colocar texto no vídeo</title>
+<style>
+  body {
+    font-family: Arial, sans-serif; background: #111; color: #fff; padding: 20px;
+  }
+  h1 {
+    text-align: center; margin-bottom: 20px;
+  }
+  input[type="file"], input[type="text"] {
+    display: block; width: 90%; margin: 10px auto;
+  }
+  #controls {
+    max-width: 600px; margin: 20px auto;
+  }
+  label {
+    display: block; margin-top: 10px;
+  }
+  input[type=range] { width: 100%; }
+  #buttons { margin-top: 20px; text-align: center; }
+  button {
+    background:#4caf50; border:none; padding:12px 20px; border-radius:5px; font-size:1em; cursor:pointer; margin: 5px;
+  }
+  button:hover {
+    background:#388e3c;
+  }
+  #previewResult {
+    margin-top: 30px; text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<h1>🎬 Cortar e adicionar texto no vídeo</h1>
+
+<input type="file" id="videoFile" accept="video/*" />
+
+<div id="controls">
+  <h2>Selecionar trecho</h2>
+  <label>
+    Início: <input type="range" id="startRange" min="0" max="100" value="0">
+    <span id="startTime">0s</span>
+  </label>
+  <label>
+    Fim: <input type="range" id="endRange" min="0" max="100" value="10">
+    <span id="endTime">10s</span>
+  </label>
+  <h2>Texto para sobrepor</h2>
+  <input type="text" id="overlayText" placeholder="Digite a legenda ou mensagem" />
+
+  <div id="buttons">
+    <button id="btnProcess">Criar vídeo com texto</button>
+  </div>
+</div>
+
+<div id="previewResult"></div>
+
+<script>
+  const inputFile = document.getElementById('videoFile');
+  const startRange = document.getElementById('startRange');
+  const endRange = document.getElementById('endRange');
+  const startTimeSpan = document.getElementById('startTime');
+  const endTimeSpan = document.getElementById('endTime');
+  const overlayInput = document.getElementById('overlayText');
+  let video = document.createElement('video');
+  let duration = 0;
+
+  inputFile.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if(!file) return;
+    const url = URL.createObjectURL(file);
+    video.src = url;
+    video.load();
+    video.onloadedmetadata = () => {
+      duration = video.duration;
+      startRange.max = Math.floor(duration);
+      endRange.max = Math.floor(duration);
+      startRange.value = 0;
+      endRange.value = Math.floor(duration);
+      startTimeSpan.innerText = `0s`;
+      endTimeSpan.innerText = `${Math.floor(duration)}s`;
+    }
+  });
+
+  startRange.oninput = () => {
+    startTimeSpan.innerText = `${startRange.value}s`;
+    if(parseInt(startRange.value) > parseInt(endRange.value)){
+      endRange.value = startRange.value;
+      endTimeSpan.innerText = `${startRange.value}s`;
+    }
+  };
+  endRange.oninput = () => {
+    endTimeSpan.innerText = `${endRange.value}s`;
+    if(parseInt(endRange.value) < parseInt(startRange.value)){
+      startRange.value = endRange.value;
+      startTimeSpan.innerText = `${endRange.value}s`;
+    }
+  };
+
+  document.getElementById('btnProcess').onclick = async () => {
+    const start = parseFloat(startRange.value);
+    const end = parseFloat(endRange.value);
+    const text = overlayInput.value.trim();
+    if(end <= start){
+      alert('O fim deve ser maior que o início!');
+      return;
+    }
+    await criarVideoComTexto(video, start, end, text);
+  };
+
+  async function criarVideoComTexto(v, start, end, texto) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = v.videoWidth;
+    canvas.height = v.videoHeight;
+
+    const stream = canvas.captureStream(30);
+    const recorder = new MediaRecorder(stream);
+    const chunks = [];
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      // Mostrar resultado
+      document.getElementById('previewResult').innerHTML = `<h3>Vídeo com texto:</h3><video src="${url}" controls autoplay></video>`;
+    }
+
+    recorder.start();
+
+    v.currentTime = start;
+    await v.play();
+
+    const duration = end - start;
+    const fps = 30;
+    const totalFrames = Math.ceil(duration * fps);
+    let frameCount = 0;
+
+    const processFrame = () => {
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      
+      // Escrever o texto na tela
+      if (texto) {
+        ctx.font = `${Math.floor(canvas.height/15)}px Arial`;
+        ctx.fillStyle = 'white';
+        ctx.strokeStyle = 'black';
+        ctx.lineWidth = 4;
+        ctx.textAlign = 'center';
+        ctx.strokeText(texto, canvas.width / 2, canvas.height - 50);
+        ctx.fillText(texto, canvas.width / 2, canvas.height - 50);
+      }
+
+      frameCount++;
+      if(frameCount < totalFrames && !v.paused && !v.ended){
+        v.currentTime = start + (frameCount / fps);
+        setTimeout(processFrame, 1000 / fps);
+      } else {
+        v.pause();
+        recorder.stop();
+      }
+    };
+    processFrame();
+  }
+</script>
+
+</body>
+</html>
